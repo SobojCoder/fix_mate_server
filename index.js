@@ -24,3 +24,27 @@ export async function connectToMongoDB() {
   }
 }
 
+
+const connectedClient = await connectToMongoDB();
+const fixMateCollection = connectedClient.db("FixMate");
+const services = fixMateCollection.collection("services");
+const bookings = fixMateCollection.collection("bookings")
+
+
+app.get("/", (req, res)=>{
+    res.send("FixMate server is running!")
+})
+
+
+app.post("/services", async(req, res)=>{
+  const service = req.body;
+  const reslut = await services.insertOne(service);
+  res.send(reslut)
+
+})
+
+
+app.listen(PORT, ()=>{
+    console.log(`FixMate server is running on port ${PORT}`);
+})
+
