@@ -44,6 +44,85 @@ app.post("/services", async(req, res)=>{
 })
 
 
+
+app.get("/services", async (req, res) => {
+  try {
+    const {
+      technicianEmail,
+      search,
+      category,
+      mode,
+      sort,
+    } = req.query;
+
+    // Technician's own services
+    // Otherwise, show public approved services
+    const query = technicianEmail
+      ? { technicianEmail: String(technicianEmail) }
+      : {
+          approvalStatus: "approved",
+          isAvailable: true,
+        };
+
+    // Search by title or category
+    if (search) {
+      const safeSearch = String(search).replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&"
+      );
+
+      query.$or = [
+        { title: { $regex: safeSearch, $options: "i" } },
+        { category: { $regex: safeSearch, $options: "i" } },
+      ];
+    }
+
+    // Category filter
+    if (category) {
+      query.category = String(category);
+    }
+
+    // Service mode filter
+    if (mode) {
+      query.serviceMode = String(mode);
+    }
+
+    // Sorting
+    let sortOption = { createdAt: -1 };
+
+    if (sort === "price-low") {
+      sortOption = { basePrice: 1 };
+    } else if (sort === "price-high") {
+      sortOption = { basePrice: -1 };
+    }
+
+    const result = await services
+      .find(query)
+      .sort(sortOption)
+      .toArray();
+
+    // Technician page expects an array.
+    // Public page expects { success, data }.
+    if (technicianEmail) {
+      return res.send(result);
+    }
+
+    res.send({
+      success: true,
+      data: result,
+    });
+
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).send({
+      message: "Failed to fetch services",
+    });
+  }
+});
+
+
+
 app.listen(PORT, ()=>{
     console.log(`FixMate server is running on port ${PORT}`);
 })
