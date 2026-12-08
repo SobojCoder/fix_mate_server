@@ -144,15 +144,61 @@ app.get("/services/:id", async (req, res) => {
   }
 });
 
-app.post("repair-requests", async(req, res)=>{
-  const repair = req.body;
-  const result = await bookings.insertOne(repair);
-  res.send(result);
-})
+app.post("/repair-requests", async (req, res) => {
+  try {
+    const repair = req.body;
 
-app.get("repair-requests", async(req, res)=>{
-  const 
-})
+    const repairData = {
+      ...repair,
+      status: "Requested",
+      createdAt: new Date(),
+    };
+
+    const result = await bookings.insertOne(repairData);
+
+    res.status(201).send({
+      success: true,
+      message: "Repair request submitted successfully",
+      insertedId: result.insertedId,
+    });
+  } catch (error) {
+    res.status(500).send({
+      success: false,
+      message: "Failed to submit repair request",
+    });
+  }
+});
+
+
+app.get("/repair-requests", async (req, res) => {
+  try {
+    const { customerEmail, technicianEmail } = req.query;
+
+    let query = {};
+
+    if (customerEmail) {
+      query.customerEmail = customerEmail;
+    } else if (technicianEmail) {
+      query.technicianEmail = technicianEmail;
+    } else {
+      return res.status(400).send({
+        message: "Customer email or Technician email is required",
+      });
+    }
+
+    const result = await bookings
+      .find(query)
+      .sort({ _id: -1 })
+      .toArray();
+
+    res.send(result);
+  } catch (error) {
+    res.status(500).send({
+      message: "Failed to get repair requests",
+    });
+  }
+});
+
 
 
 
