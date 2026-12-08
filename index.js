@@ -121,6 +121,30 @@ app.get("/services", async (req, res) => {
   }
 });
 
+app.get("/services/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const service = await services.findOne({
+      _id: new ObjectId(id),
+    });
+
+    if (!service) {
+      return res.status(404).send({
+        message: "Service not found",
+      });
+    }
+
+    res.send(service);
+
+  } catch (error) {
+    res.status(500).send({
+      message: "Failed to get service",
+    });
+  }
+});
+
+
 
 
 app.listen(PORT, ()=>{
