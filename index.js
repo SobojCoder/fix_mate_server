@@ -144,6 +144,16 @@ app.get("/services/:id", async (req, res) => {
   }
 });
 
+app.post("repair-requests", async(req, res)=>{
+  const repair = req.body;
+  const result = await bookings.insertOne(repair);
+  res.send(result);
+})
+
+app.get("repair-requests", async(req, res)=>{
+  const 
+})
+
 
 
 
