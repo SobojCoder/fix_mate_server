@@ -29,6 +29,7 @@ const connectedClient = await connectToMongoDB();
 const fixMateCollection = connectedClient.db("FixMate");
 const services = fixMateCollection.collection("services");
 const bookings = fixMateCollection.collection("bookings")
+const savedServices = fixMateCollection.collection("savedServices");
 
 
 app.get("/", (req, res)=>{
@@ -251,6 +252,43 @@ app.get("/repair-requests", async (req, res) => {
       message: "Failed to get repair requests",
     });
   }
+});
+
+//saves services
+
+app.post("/saved-services", async (req, res) => {
+  const { customerEmail, serviceId } = req.body;
+
+  if (!customerEmail || !serviceId) {
+    return res.send({ message: "Missing information" });
+  }
+
+  const service = await services.findOne({
+    _id: new ObjectId(serviceId),
+    approvalStatus: "approved",
+    isAvailable: true,
+  });
+
+  if (!service) {
+    return res.send({ message: "Service not found" });
+  }
+
+  const alreadySaved = await savedServices.findOne({
+    customerEmail: customerEmail,
+    serviceId: new ObjectId(serviceId),
+  });
+
+  if (alreadySaved) {
+    return res.send({ message: "Already saved" });
+  }
+
+  const result = await savedServices.insertOne({
+    customerEmail: customerEmail,
+    serviceId: new ObjectId(serviceId),
+    createdAt: new Date(),
+  });
+
+  res.send(result);
 });
 
 
