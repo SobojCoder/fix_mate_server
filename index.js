@@ -291,6 +291,28 @@ app.post("/saved-services", async (req, res) => {
   res.send(result);
 });
 
+app.get("/saved-services", async (req, res) => {
+  const customerEmail = req.query.customerEmail;
+
+  const savedList = await savedServices
+    .find({ customerEmail: customerEmail })
+    .toArray();
+
+  const result = [];
+
+  for (const item of savedList) {
+    const service = await services.findOne({
+      _id: item.serviceId,
+    });
+
+    if (service) {
+      result.push(service);
+    }
+  }
+
+  res.send(result);
+});
+
 
 
 
