@@ -4,7 +4,7 @@ import "dotenv/config";
 
 
 const app = express();
-const PORT = process.env.port || 5000;
+const PORT = process.env.PORT || 5000;
 
 app.use(express.json());
 app.use(cors());
@@ -168,6 +168,60 @@ app.post("/repair-requests", async (req, res) => {
     });
   }
 });
+
+
+app.patch("/repair-requests/:id/status", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    const allowedStatus = [
+      "Requested",
+      "Accepted",
+      "In Progress",
+      "Completed",
+      "Rejected",
+    ];
+
+    if (!allowedStatus.includes(status)) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid status",
+      });
+    }
+
+    const result = await bookings.updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          status: status,
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({
+        success: false,
+        message: "Repair request not found",
+      });
+    }
+
+    res.send({
+      success: true,
+      message: "Status updated successfully",
+    });
+
+  } catch (error) {
+    console.error(error);
+
+    res.status(500).send({
+      success: false,
+      message: "Failed to update status",
+    });
+  }
+});
+
 
 
 app.get("/repair-requests", async (req, res) => {
