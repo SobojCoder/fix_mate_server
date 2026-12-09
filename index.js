@@ -314,6 +314,17 @@ app.get("/saved-services", async (req, res) => {
 });
 
 
+app.delete("/saved-services", async (req, res) => {
+  const { customerEmail, serviceId } = req.body;
+
+  const result = await savedServices.deleteOne({
+    customerEmail: customerEmail,
+    serviceId: new ObjectId(serviceId),
+  });
+
+  res.send(result);
+});
+
 
 
 
