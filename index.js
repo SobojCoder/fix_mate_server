@@ -254,6 +254,97 @@ app.get("/repair-requests", async (req, res) => {
   }
 });
 
+
+// Get single booking details
+
+
+app.get("/repair-requests/:id", async (req, res) => {
+  try {
+    const id = req.params.id;
+
+    console.log("Booking ID:", id);
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({
+        success: false,
+        message: "Invalid Booking ID",
+      });
+    }
+
+    const booking = await bookings.findOne({
+      _id: new ObjectId(id),
+    });
+
+    console.log("Booking:", booking);
+
+    if (!booking) {
+      return res.status(404).send({
+        success: false,
+        message: "Booking not found",
+      });
+    }
+
+    res.status(200).send({
+      success: true,
+      data: booking,
+    });
+
+  } catch (error) {
+    console.log(error);
+
+    res.status(500).send({
+      success: false,
+      message: "Server error",
+    });
+  }
+});
+
+
+app.delete("/repair-requests/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const email = req.query.email;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({
+        message: "Invalid booking ID",
+      });
+    }
+
+    if (!email) {
+      return res.status(400).send({
+        message: "Customer email is required",
+      });
+    }
+
+    const result = await bookings.deleteOne({
+      _id: new ObjectId(id),
+      customerEmail: email,
+    });
+
+    if (result.deletedCount === 0) {
+      return res.status(404).send({
+        message: "Booking not found",
+      });
+    }
+
+    res.send({
+      success: true,
+      message: "Booking deleted successfully",
+    });
+
+  } catch (error) {
+    console.log(error);
+
+    res.status(500).send({
+      message: "Failed to delete booking",
+    });
+  }
+});
+
+
+
+
 //saves services
 
 app.post("/saved-services", async (req, res) => {
