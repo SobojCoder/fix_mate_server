@@ -326,6 +326,102 @@ app.delete("/saved-services", async (req, res) => {
 });
 
 
+//admin services 
+
+app.get("/admin/services", async (req, res) => {
+  try {
+    const { status } = req.query;
+
+    const query = {};
+
+    if (status && status !== "all") {
+      query.approvalStatus = status;
+    }
+
+    const result = await services
+      .find(query)
+      .sort({ approvalStatus: 1, createdAt: -1 })
+      .toArray();
+
+    res.send(result);
+  } catch (error) {
+    res.status(500).send({ message: "Failed to get services" });
+  }
+});
+
+app.patch("/admin/services/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { approvalStatus } = req.body;
+
+    if (!["approved", "rejected"].includes(approvalStatus)) {
+      return res.status(400).send({ message: "Invalid status" });
+    }
+
+    const result = await services.updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          approvalStatus: approvalStatus,
+        },
+      }
+    );
+
+    res.send(result);
+  } catch (error) {
+    res.status(500).send({ message: "Failed to update service" });
+  }
+});
+
+
+
+
+//admin bookings — read-only list of every booking on the platform
+
+app.get("/admin/bookings", async (req, res) => {
+  try {
+    const { status } = req.query;
+
+    const query = {};
+
+    if (status && status !== "all") {
+      query.status = status;
+    }
+
+    const list = await bookings
+      .find(query)
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    /* Amount and technician name come from the related service */
+    const result = await Promise.all(
+      list.map(async (booking) => {
+        let service = null;
+
+        try {
+          if (booking.serviceId) {
+            service = await services.findOne({
+              _id: new ObjectId(String(booking.serviceId)),
+            });
+          }
+        } catch (error) {
+          service = null;
+        }
+
+        return {
+          ...booking,
+          amount: service ? service.basePrice : null,
+          technicianName: service ? service.technicianName : null,
+          paymentStatus: booking.paymentStatus || "unpaid",
+        };
+      })
+    );
+
+    res.send(result);
+  } catch (error) {
+    res.status(500).send({ message: "Failed to get bookings" });
+  }
+});
 
 
 app.listen(PORT, ()=>{
