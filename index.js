@@ -1,13 +1,17 @@
 import express from "express";
 import cors from "cors";
 import "dotenv/config";
-
+import Stripe from "stripe";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-app.use(express.json());
-app.use(cors());
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+
+
+
+
+
 
 
 import { MongoClient, ObjectId } from 'mongodb';
@@ -30,11 +34,108 @@ const fixMateCollection = connectedClient.db("FixMate");
 const services = fixMateCollection.collection("services");
 const bookings = fixMateCollection.collection("bookings")
 const savedServices = fixMateCollection.collection("savedServices");
+const payments = fixMateCollection.collection("payments");
+const users = fixMateCollection.collection("user")
+
+
+
+
+app.post(
+  "/api/webhooks/stripe",
+  express.raw({ type: "application/json" }),
+  async (req, res) => {
+
+    const signature = req.headers["stripe-signature"];
+
+    let event;
+
+    // Verify Stripe signature
+    try {
+      event = stripe.webhooks.constructEvent(
+        req.body,
+        signature,
+        process.env.STRIPE_WEBHOOK_SECRET
+      );
+
+    } catch (error) {
+      console.log("Stripe verification failed:", error.message);
+
+      return res.status(400).send(
+        `Webhook Error: ${error.message}`
+      );
+    }
+
+    console.log("Stripe Event:", event.type);
+
+    try {
+
+      if (event.type === "checkout.session.completed") {
+
+        const session = event.data.object;
+
+        console.log("Payment Status:", session.payment_status);
+        console.log("Metadata:", session.metadata);
+
+        if (session.payment_status === "paid") {
+
+          const bookingId = session.metadata?.bookingId;
+
+          if (!bookingId || !ObjectId.isValid(bookingId)) {
+            return res.status(400).send("Invalid booking ID");
+          }
+
+          // Update MongoDB booking
+          const result = await bookings.updateOne(
+            {
+              _id: new ObjectId(bookingId),
+              paymentStatus: "unpaid",
+            },
+            {
+              $set: {
+                paymentStatus: "paid",
+                stripeSessionId: session.id,
+              },
+            }
+          );
+
+          console.log("MongoDB Update:", result);
+
+          if (result.matchedCount === 0) {
+            console.log("Booking not found or already paid");
+          }
+
+          if (result.modifiedCount === 1) {
+            console.log("Booking payment updated successfully!");
+          }
+        }
+      }
+
+      return res.status(200).json({
+        received: true,
+      });
+
+    } catch (error) {
+
+      console.error("Webhook processing error:", error);
+
+      return res.status(500).send(
+        "Webhook processing failed"
+      );
+    }
+  }
+);
+
+// JSON middleware MUST be after webhook
+app.use(express.json());
+app.use(cors());
+
 
 
 app.get("/", (req, res)=>{
     res.send("FixMate server is running!")
 })
+
+
 
 
 app.post("/services", async(req, res)=>{
@@ -152,6 +253,7 @@ app.post("/repair-requests", async (req, res) => {
     const repairData = {
       ...repair,
       status: "Requested",
+      paymentStatus:"unpaid",
       createdAt: new Date(),
     };
 
@@ -254,50 +356,42 @@ app.get("/repair-requests", async (req, res) => {
   }
 });
 
-
 // Get single booking details
-
 
 app.get("/repair-requests/:id", async (req, res) => {
   try {
-    const id = req.params.id;
-
-    console.log("Booking ID:", id);
+    const { id } = req.params;
+    const { email } = req.query;
 
     if (!ObjectId.isValid(id)) {
       return res.status(400).send({
-        success: false,
-        message: "Invalid Booking ID",
+        message: "Invalid booking ID",
       });
     }
 
     const booking = await bookings.findOne({
       _id: new ObjectId(id),
+      customerEmail: email,
     });
-
-    console.log("Booking:", booking);
 
     if (!booking) {
       return res.status(404).send({
-        success: false,
         message: "Booking not found",
       });
     }
 
-    res.status(200).send({
-      success: true,
-      data: booking,
-    });
+    res.send(booking);
 
   } catch (error) {
-    console.log(error);
-
     res.status(500).send({
-      success: false,
-      message: "Server error",
+      message: "Failed to get booking",
     });
   }
 });
+
+
+// Get single booking details
+
 
 
 app.delete("/repair-requests/:id", async (req, res) => {
@@ -417,6 +511,7 @@ app.delete("/saved-services", async (req, res) => {
 });
 
 
+
 //admin services 
 
 app.get("/admin/services", async (req, res) => {
@@ -513,6 +608,105 @@ app.get("/admin/bookings", async (req, res) => {
     res.status(500).send({ message: "Failed to get bookings" });
   }
 });
+
+
+
+
+
+
+
+
+// Payments Related APIs
+
+
+app.post("/create-checkout-session", async (req, res) => {
+  try {
+    const { bookingId } = req.body;
+
+    const booking = await bookings.findOne({
+      _id: new ObjectId(bookingId),
+    });
+
+    if (!booking) {
+      return res.status(404).send({
+        success: false,
+        message: "Booking not found",
+      });
+    }
+
+    if (booking.status !== "Completed") {
+      return res.status(400).send({
+        success: false,
+        message: "Booking is not completed",
+      });
+    }
+
+    if (booking.paymentStatus === "paid") {
+      return res.status(400).send({
+        success: false,
+        message: "Already paid",
+      });
+    }
+
+    const service = await services.findOne({
+      _id: new ObjectId(booking.serviceId),
+    });
+
+    if (!service) {
+      return res.status(404).send({
+        success: false,
+        message: "Service not found",
+      });
+    }
+
+    const session = await stripe.checkout.sessions.create({
+      line_items: [
+        {
+          price_data: {
+            currency: "usd",
+            product_data: {
+              name: booking.serviceTitle,
+            },
+            unit_amount: Math.round(
+              booking.finalAmount * 100
+            ),
+          },
+          quantity: 1,
+        },
+      ],
+
+      mode: "payment",
+
+      success_url: `${process.env.CLIENT_URL}/success?session_id={CHECKOUT_SESSION_ID}`,
+
+      cancel_url: `${process.env.CLIENT_URL}/my-bookings`,
+
+      metadata: {
+        bookingId: booking._id.toString(),
+      },
+    });
+
+    res.send({
+      success: true,
+      url: session.url,
+    });
+
+  } catch (error) {
+    console.log(error);
+
+    res.status(500).send({
+      success: false,
+      message: "Checkout failed",
+    });
+  }
+});
+
+
+
+
+
+
+
 
 
 app.listen(PORT, ()=>{
