@@ -718,7 +718,14 @@ app.get("/payments", async (req, res) => {
       };
     }
 
-    // Technician: no access
+    // Technician: only the payments for jobs they did
+    else if (accountType === "technician" || userRole === "technician") {
+      query = {
+        technicianEmail: user.email,
+      };
+    }
+
+    // Anyone else
     else {
       return res.status(403).send({
         message: "Access denied",
@@ -818,7 +825,7 @@ app.post("/create-checkout-session", async (req, res) => {
 
       success_url: `${process.env.CLIENT_URL}/success?session_id={CHECKOUT_SESSION_ID}`,
 
-      cancel_url: `${process.env.CLIENT_URL}/my-bookings`,
+      cancel_url: `${process.env.CLIENT_URL}/cancel`,
 
       metadata: {
         bookingId: booking._id.toString(),
