@@ -76,38 +76,94 @@ app.post(
         console.log("Payment Status:", session.payment_status);
         console.log("Metadata:", session.metadata);
 
-        if (session.payment_status === "paid") {
+       
+if (session.payment_status === "paid") {
 
-          const bookingId = session.metadata?.bookingId;
+  const bookingId = session.metadata?.bookingId;
 
-          if (!bookingId || !ObjectId.isValid(bookingId)) {
-            return res.status(400).send("Invalid booking ID");
-          }
+  if (!bookingId || !ObjectId.isValid(bookingId)) {
+    return res.status(400).send("Invalid booking ID");
+  }
 
-          // Update MongoDB booking
-          const result = await bookings.updateOne(
-            {
-              _id: new ObjectId(bookingId),
-              paymentStatus: "unpaid",
-            },
-            {
-              $set: {
-                paymentStatus: "paid",
-                stripeSessionId: session.id,
-              },
-            }
-          );
+  // 1. Find booking
+  const booking = await bookings.findOne({
+    _id: new ObjectId(bookingId),
+  });
 
-          console.log("MongoDB Update:", result);
+  if (!booking) {
+    return res.status(404).send("Booking not found");
+  }
 
-          if (result.matchedCount === 0) {
-            console.log("Booking not found or already paid");
-          }
+  // 2. Find related service
+  const service = await services.findOne({
+    _id: new ObjectId(booking.serviceId),
+  });
 
-          if (result.modifiedCount === 1) {
-            console.log("Booking payment updated successfully!");
-          }
-        }
+  if (!service) {
+    return res.status(404).send("Service not found");
+  }
+
+  // 3. Create payment document
+  const paymentData = {
+    bookingId: booking._id.toString(),
+
+    serviceTitle: booking.serviceTitle,
+
+    customerName: booking.customerName,
+    customerEmail: booking.customerEmail,
+
+    technicianName: service.technicianName,
+    technicianEmail: booking.technicianEmail,
+
+    amount: Number(booking.finalAmount),
+
+    currency: session.currency || "usd",
+
+    transactionId:
+      typeof session.payment_intent === "string"
+        ? session.payment_intent
+        : session.payment_intent?.id || "",
+
+    stripeSessionId: session.id,
+
+    paymentStatus: "paid",
+
+    paidAt: new Date(),
+  };
+
+  // 4. Insert payment only once
+  const paymentResult = await payments.updateOne(
+    {
+      stripeSessionId: session.id,
+    },
+    {
+      $setOnInsert: paymentData,
+    },
+    {
+      upsert: true,
+    }
+  );
+
+  console.log("Payment record:", paymentResult);
+
+  // 5. Update booking payment status
+  const bookingResult = await bookings.updateOne(
+    {
+      _id: booking._id,
+    },
+    {
+      $set: {
+        paymentStatus: "paid",
+        stripeSessionId: session.id,
+      },
+    }
+  );
+
+  console.log("Booking updated:", bookingResult.modifiedCount);
+
+  console.log("Payment saved successfully!");
+}
+
       }
 
       return res.status(200).json({
@@ -127,7 +183,12 @@ app.post(
 
 // JSON middleware MUST be after webhook
 app.use(express.json());
-app.use(cors());
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL,
+    credentials: true,
+  })
+);
 
 
 
@@ -608,6 +669,84 @@ app.get("/admin/bookings", async (req, res) => {
     res.status(500).send({ message: "Failed to get bookings" });
   }
 });
+
+
+
+
+app.get("/payments", async (req, res) => {
+  try {
+    const authResponse = await fetch(
+      `${process.env.BETTER_AUTH_URL}/api/auth/get-session`,
+      {
+        headers: {
+          cookie: req.headers.cookie || "",
+        },
+      }
+    );
+
+    if (!authResponse.ok) {
+      return res.status(401).send({
+        message: "Please login first",
+      });
+    }
+
+    const authData = await authResponse.json();
+
+    if (!authData?.user) {
+      return res.status(401).send({
+        message: "Please login first",
+      });
+    }
+
+    const user = authData.user;
+
+    // Normalize account type and role
+    const accountType = String(user.accountType || "").toLowerCase();
+    const userRole = String(user.role || "").toLowerCase();
+
+    let query = {};
+
+    // Admin: show all payments
+    if (accountType === "admin" || userRole === "admin") {
+      query = {};
+    }
+
+    // Customer: show only own payments
+    else if (accountType === "customer") {
+      query = {
+        customerEmail: user.email,
+      };
+    }
+
+    // Technician: no access
+    else {
+      return res.status(403).send({
+        message: "Access denied",
+      });
+    }
+
+    const paymentList = await payments
+      .find(query)
+      .sort({ paidAt: -1 })
+      .toArray();
+
+    console.log("Logged in user:", user.email);
+    console.log("Account type:", accountType);
+    console.log("User role:", userRole);
+    console.log("Payment count:", paymentList.length);
+
+    res.send(paymentList);
+
+  } catch (error) {
+    console.error("Payment History Error:", error);
+
+    res.status(500).send({
+      message: "Failed to get payment history",
+    });
+  }
+});
+
+
 
 
 
