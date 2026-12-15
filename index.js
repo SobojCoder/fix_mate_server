@@ -284,6 +284,48 @@ app.get("/services", async (req, res) => {
   }
 });
 
+// PATCH: Update a service
+app.patch("/services/:id", async (req, res) => {
+  try {
+    const id = req.params.id;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({
+        message: "Invalid service ID",
+      });
+    }
+
+    const updatedData = { ...req.body };
+
+    // Prevent updating MongoDB's _id
+    delete updatedData._id;
+
+    const result = await services.updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: updatedData,
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({
+        message: "Service not found",
+      });
+    }
+
+    res.send({
+      message: "Service updated successfully",
+      modifiedCount: result.modifiedCount,
+    });
+  } catch (error) {
+    res.status(500).send({
+      message: "Failed to update service",
+      error: error.message,
+    });
+  }
+});
+
+
 // Get Latest 6 Featured Services
 app.get("/featured-services", async (req, res) => {
   try {
