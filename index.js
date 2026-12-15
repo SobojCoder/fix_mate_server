@@ -284,6 +284,26 @@ app.get("/services", async (req, res) => {
   }
 });
 
+// Get Latest 6 Featured Services
+app.get("/featured-services", async (req, res) => {
+  try {
+    const featuredServices = await services
+      .find({
+        approvalStatus: "approved",
+        isAvailable: true,
+      })
+      .sort({ createdAt: -1 })
+      .limit(6)
+      .toArray();
+
+    res.send(featuredServices);
+  } catch (error) {
+    res.status(500).send({
+      message: "Failed to fetch featured services",
+    });
+  }
+});
+
 app.get("/services/:id", async (req, res) => {
   try {
     const { id } = req.params;
