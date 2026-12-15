@@ -325,6 +325,39 @@ app.patch("/services/:id", async (req, res) => {
   }
 });
 
+// DELETE: Delete a service
+app.delete("/services/:id", async (req, res) => {
+  try {
+    const id = req.params.id;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({
+        message: "Invalid service ID",
+      });
+    }
+
+    const result = await services.deleteOne({
+      _id: new ObjectId(id),
+    });
+
+    if (result.deletedCount === 0) {
+      return res.status(404).send({
+        message: "Service not found",
+      });
+    }
+
+    res.send({
+      message: "Service deleted successfully",
+      deletedCount: result.deletedCount,
+    });
+  } catch (error) {
+    res.status(500).send({
+      message: "Failed to delete service",
+      error: error.message,
+    });
+  }
+});
+
 
 // Get Latest 6 Featured Services
 app.get("/featured-services", async (req, res) => {
