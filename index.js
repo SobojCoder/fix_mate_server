@@ -15,6 +15,7 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 
 import { MongoClient, ObjectId } from 'mongodb';
+import { createRemoteJWKSet } from "jose";
 
 const client = new MongoClient(`mongodb://${process.env.DB_USER}:${process.env.DB_PASSWORD}@ac-fp5z2sz-shard-00-00.yfbjwpb.mongodb.net:27017,ac-fp5z2sz-shard-00-01.yfbjwpb.mongodb.net:27017,ac-fp5z2sz-shard-00-02.yfbjwpb.mongodb.net:27017/?ssl=true&replicaSet=atlas-fg8pkp-shard-0&authSource=admin`);
 
@@ -191,8 +192,35 @@ app.use(
 );
 
 
+//middleware authentication user
 
-app.get("/", (req, res)=>{
+
+const chackAuthenticatedUser = async (req, res, next)=>{
+  const {token} = req.headers.authorization;
+  if(!token){
+    return res.status(401).send({message: "Unauthorized"})
+  }
+
+  const parsedToken = token.split(" ")[1]; // Assuming the token is in the format "Bearer <token>"
+  
+  try{
+     const JWKS = createRemoteJWKSet(
+      new URL(`${process.env.CLIENT_URL}/api/auth/jwks`)
+    )
+    const { payload } = await jwtVerify(parsedToken, JWKS, {
+      issuer: process.env.CLIENT_URL, // Should match your JWT issuer, which is the BASE_URL
+      audience: process.env.CLIENT_URL, // Should match your JWT audience, which is the BASE_URL by default
+    })
+  }catch(error){
+    return res.status(401).send({message: "Unauthorized"})
+  }
+
+  next();
+}
+
+
+
+app.get("/", chackAuthenticatedUser, (req, res)=>{
     res.send("FixMate server is running!")
 })
 
