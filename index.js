@@ -15,7 +15,7 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
 
 import { MongoClient, ObjectId } from 'mongodb';
-import { createRemoteJWKSet } from "jose";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 
 const client = new MongoClient(`mongodb://${process.env.DB_USER}:${process.env.DB_PASSWORD}@ac-fp5z2sz-shard-00-00.yfbjwpb.mongodb.net:27017,ac-fp5z2sz-shard-00-01.yfbjwpb.mongodb.net:27017,ac-fp5z2sz-shard-00-02.yfbjwpb.mongodb.net:27017/?ssl=true&replicaSet=atlas-fg8pkp-shard-0&authSource=admin`);
 
@@ -192,42 +192,67 @@ app.use(
 );
 
 
-//middleware authentication user
-
-
-const chackAuthenticatedUser = async (req, res, next)=>{
-  const {token} = req.headers.authorization;
-  if(!token){
-    return res.status(401).send({message: "Unauthorized"})
+const checkAuthenticetedUser= async(req, res, next)=>{
+  const token = req.headers.authorization?.split(" ")[1];
+  console.log("Received token:", token);
+  if (!token) {
+    return res.status(401).send({
+      message: "Unauthorized: No token provided",
+    });
   }
-
-  const parsedToken = token.split(" ")[1]; // Assuming the token is in the format "Bearer <token>"
-  
-  try{
-     const JWKS = createRemoteJWKSet(
+  try {
+    const JWKS = createRemoteJWKSet(
       new URL(`${process.env.CLIENT_URL}/api/auth/jwks`)
     )
-    const { payload } = await jwtVerify(parsedToken, JWKS, {
+    const { payload } = await jwtVerify(token, JWKS, {
       issuer: process.env.CLIENT_URL, // Should match your JWT issuer, which is the BASE_URL
       audience: process.env.CLIENT_URL, // Should match your JWT audience, which is the BASE_URL by default
     })
-  }catch(error){
-    return res.status(401).send({message: "Unauthorized"})
-  }
+    console.log("Authenticated user:", payload)
 
-  next();
+    req.user= {
+      name: payload.name,
+      email: payload.email,
+      accountType: payload.accountType,
+      role: payload.role,
+    }
+
+
+  } catch (error) {
+    console.error("Authentication error:", error);
+    return res.status(401).send({
+      message: "Unauthorized: Invalid token",
+    });
+  }
+  next()
 }
 
 
+const verifyRole = (roles)=>{
+  return (req, res, next)=>{
+   const accountType = String(
+      req.user?.accountType || ""
+    ).toLowerCase();
+    
+    if(roles.includes(accountType)){
+      return next();
+    }else{
+      return res.status(403).send({
+        message: "Forbidden: Insufficient role",
+      });
+    }
+  }
+}
 
-app.get("/", chackAuthenticatedUser, (req, res)=>{
+
+app.get("/", (req, res)=>{
     res.send("FixMate server is running!")
 })
 
 
 
 
-app.post("/services", async(req, res)=>{
+app.post("/services", checkAuthenticetedUser, verifyRole([ "technician" ]), async(req, res)=>{
   const service = req.body;
   const reslut = await services.insertOne(service);
   res.send(reslut)
@@ -313,7 +338,7 @@ app.get("/services", async (req, res) => {
 });
 
 // PATCH: Update a service
-app.patch("/services/:id", async (req, res) => {
+app.patch("/services/:id", checkAuthenticetedUser, verifyRole([ "technician" ]), async (req, res) => {
   try {
     const id = req.params.id;
 
@@ -354,7 +379,7 @@ app.patch("/services/:id", async (req, res) => {
 });
 
 // DELETE: Delete a service
-app.delete("/services/:id", async (req, res) => {
+app.delete("/services/:id", checkAuthenticetedUser, verifyRole([ "technician" ]), async (req, res) => {
   try {
     const id = req.params.id;
 
@@ -430,7 +455,7 @@ app.get("/services/:id", async (req, res) => {
   }
 });
 
-app.post("/repair-requests", async (req, res) => {
+app.post("/repair-requests", checkAuthenticetedUser, verifyRole([ "customer" ]), async (req, res) => {
   try {
     const repair = req.body;
 
@@ -457,7 +482,7 @@ app.post("/repair-requests", async (req, res) => {
 });
 
 
-app.patch("/repair-requests/:id/status", async (req, res) => {
+app.patch("/repair-requests/:id/status", checkAuthenticetedUser, verifyRole([ "technician" ]), async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
@@ -511,19 +536,18 @@ app.patch("/repair-requests/:id/status", async (req, res) => {
 
 
 
-app.get("/repair-requests", async (req, res) => {
+app.get("/repair-requests", checkAuthenticetedUser, verifyRole([ "technician" ]), async (req, res) => {
+  console.log("Authenticated user:", req.user);
   try {
-    const { customerEmail, technicianEmail } = req.query;
+    const {  technicianEmail } = req.query;
 
     let query = {};
 
-    if (customerEmail) {
-      query.customerEmail = customerEmail;
-    } else if (technicianEmail) {
+    if (technicianEmail) {
       query.technicianEmail = technicianEmail;
     } else {
       return res.status(400).send({
-        message: "Customer email or Technician email is required",
+        message: "Technician email is required",
       });
     }
 
@@ -540,9 +564,34 @@ app.get("/repair-requests", async (req, res) => {
   }
 });
 
+app.get("/bookings", checkAuthenticetedUser, verifyRole([ "customer" ]), async (req, res) => {
+ const { customerEmail, technicianEmail } = req.query;
+ try{
+   const query = {};
+    if (customerEmail) {
+      query.customerEmail = customerEmail;
+    }else {
+      return res.status(400).send({
+        message: "Customer email is required",
+      });
+    }
+
+    const result = await bookings
+      .find(query)
+      .sort({ _id: -1 })
+      .toArray();
+
+    res.send(result);
+  } catch (error) {
+    res.status(500).send({
+      message: "Failed to get repair requests",
+    });
+  }
+})
+
 // Get single booking details
 
-app.get("/repair-requests/:id", async (req, res) => {
+app.get("/repair-requests/:id",checkAuthenticetedUser, verifyRole([ "customer" ]), async (req, res) => {
   try {
     const { id } = req.params;
     const { email } = req.query;
@@ -578,7 +627,7 @@ app.get("/repair-requests/:id", async (req, res) => {
 
 
 
-app.delete("/repair-requests/:id", async (req, res) => {
+app.delete("/repair-requests/:id", checkAuthenticetedUser, verifyRole([ "customer" ]), async (req, res) => {
   try {
     const { id } = req.params;
     const email = req.query.email;
@@ -625,7 +674,7 @@ app.delete("/repair-requests/:id", async (req, res) => {
 
 //saves services
 
-app.post("/saved-services", async (req, res) => {
+app.post("/saved-services", checkAuthenticetedUser, verifyRole([ "customer" ]), async (req, res) => {
   const { customerEmail, serviceId } = req.body;
 
   if (!customerEmail || !serviceId) {
@@ -660,7 +709,7 @@ app.post("/saved-services", async (req, res) => {
   res.send(result);
 });
 
-app.get("/saved-services", async (req, res) => {
+app.get("/saved-services", checkAuthenticetedUser, verifyRole([ "customer" ]), async (req, res) => {
   const customerEmail = req.query.customerEmail;
 
   const savedList = await savedServices
@@ -683,7 +732,7 @@ app.get("/saved-services", async (req, res) => {
 });
 
 
-app.delete("/saved-services", async (req, res) => {
+app.delete("/saved-services", checkAuthenticetedUser, verifyRole([ "customer" ]), async (req, res) => {
   const { customerEmail, serviceId } = req.body;
 
   const result = await savedServices.deleteOne({
@@ -698,7 +747,7 @@ app.delete("/saved-services", async (req, res) => {
 
 //admin services 
 
-app.get("/admin/services", async (req, res) => {
+app.get("/admin/services", checkAuthenticetedUser, verifyRole([ "admin" ]), async (req, res) => {
   try {
     const { status } = req.query;
 
@@ -719,7 +768,7 @@ app.get("/admin/services", async (req, res) => {
   }
 });
 
-app.patch("/admin/services/:id", async (req, res) => {
+app.patch("/admin/services/:id", checkAuthenticetedUser, verifyRole([ "admin" ]), async (req, res) => {
   try {
     const { id } = req.params;
     const { approvalStatus } = req.body;
@@ -748,7 +797,7 @@ app.patch("/admin/services/:id", async (req, res) => {
 
 //admin bookings — read-only list of every booking on the platform
 
-app.get("/admin/bookings", async (req, res) => {
+app.get("/admin/bookings", checkAuthenticetedUser, verifyRole([ "admin" ]), async (req, res) => {
   try {
     const { status } = req.query;
 
@@ -796,7 +845,7 @@ app.get("/admin/bookings", async (req, res) => {
 
 
 
-app.get("/payments", async (req, res) => {
+app.get("/payments", checkAuthenticetedUser, async (req, res) => {
   try {
     const authResponse = await fetch(
       `${process.env.BETTER_AUTH_URL}/api/auth/get-session`,
@@ -888,7 +937,7 @@ app.get("/payments", async (req, res) => {
 // Payments Related APIs
 
 
-app.post("/create-checkout-session", async (req, res) => {
+app.post("/create-checkout-session",checkAuthenticetedUser, verifyRole([ "customer" ]), async (req, res) => {
   try {
     const { bookingId } = req.body;
 
@@ -981,4 +1030,3 @@ app.post("/create-checkout-session", async (req, res) => {
 app.listen(PORT, ()=>{
     console.log(`FixMate server is running on port ${PORT}`);
 })
-
