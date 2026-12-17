@@ -15,7 +15,7 @@ Admin passwords are not stored in this repository. Add the demo account before s
 
 | Role  | Email           | Password           |
 | ----- | --------------- | ------------------ |
-| Admin | `<admin email>` | `<admin password>` |
+| Admin | admin@gmail.com | ZAQ!xsw2 |
 
 An admin is a Better Auth user with both:
 
