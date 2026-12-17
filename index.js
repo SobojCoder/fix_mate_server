@@ -228,21 +228,27 @@ const checkAuthenticetedUser= async(req, res, next)=>{
 }
 
 
-const verifyRole = (roles)=>{
-  return (req, res, next)=>{
-   const accountType = String(
-      req.user?.accountType || ""
+const verifyRole = (roles) => {
+  return (req, res, next) => {
+    const userRole = String(
+      req.user?.accountType || req.user?.role || ""
     ).toLowerCase();
-    
-    if(roles.includes(accountType)){
+
+    const allowedRoles = roles.map((role) =>
+      String(role).toLowerCase()
+    );
+
+    if (allowedRoles.includes(userRole)) {
       return next();
-    }else{
-      return res.status(403).send({
-        message: "Forbidden: Insufficient role",
-      });
     }
-  }
-}
+
+    return res.status(403).send({
+      message: "Forbidden: Insufficient role",
+      userRole,
+      allowedRoles,
+    });
+  };
+};
 
 
 app.get("/", (req, res)=>{
