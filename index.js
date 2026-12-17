@@ -845,59 +845,42 @@ app.get("/admin/bookings", checkAuthenticetedUser, verifyRole([ "admin" ]), asyn
 
 
 
+
 app.get("/payments", checkAuthenticetedUser, async (req, res) => {
   try {
-    const authResponse = await fetch(
-      `${process.env.BETTER_AUTH_URL}/api/auth/get-session`,
-      {
-        headers: {
-          cookie: req.headers.cookie || "",
-        },
-      }
-    );
+    const user = req.user;
 
-    if (!authResponse.ok) {
+    if (!user || !user.email) {
       return res.status(401).send({
-        message: "Please login first",
+        message: "Unauthorized",
       });
     }
 
-    const authData = await authResponse.json();
-
-    if (!authData?.user) {
-      return res.status(401).send({
-        message: "Please login first",
-      });
-    }
-
-    const user = authData.user;
-
-    // Normalize account type and role
-    const accountType = String(user.accountType || "").toLowerCase();
-    const userRole = String(user.role || "").toLowerCase();
+    const accountType = String(
+      user.accountType || user.role || ""
+    ).toLowerCase();
 
     let query = {};
 
-    // Admin: show all payments
-    if (accountType === "admin" || userRole === "admin") {
+    // Admin: All payments
+    if (accountType === "admin") {
       query = {};
     }
 
-    // Customer: show only own payments
+    // Customer: Own payments
     else if (accountType === "customer") {
       query = {
         customerEmail: user.email,
       };
     }
 
-    // Technician: only the payments for jobs they did
-    else if (accountType === "technician" || userRole === "technician") {
+    // Technician: Own job payments
+    else if (accountType === "technician") {
       query = {
         technicianEmail: user.email,
       };
     }
 
-    // Anyone else
     else {
       return res.status(403).send({
         message: "Access denied",
@@ -909,17 +892,12 @@ app.get("/payments", checkAuthenticetedUser, async (req, res) => {
       .sort({ paidAt: -1 })
       .toArray();
 
-    console.log("Logged in user:", user.email);
-    console.log("Account type:", accountType);
-    console.log("User role:", userRole);
-    console.log("Payment count:", paymentList.length);
-
-    res.send(paymentList);
+    return res.status(200).send(paymentList);
 
   } catch (error) {
     console.error("Payment History Error:", error);
 
-    res.status(500).send({
+    return res.status(500).send({
       message: "Failed to get payment history",
     });
   }
@@ -1030,3 +1008,6 @@ app.post("/create-checkout-session",checkAuthenticetedUser, verifyRole([ "custom
 app.listen(PORT, ()=>{
     console.log(`FixMate server is running on port ${PORT}`);
 })
+
+
+export default app;
